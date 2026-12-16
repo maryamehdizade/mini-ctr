@@ -1,4 +1,4 @@
-student_id: "000000000"     # TODO(student): yours; the model is registered as ctr-<student_id>
+student_id: "402100526"     # TODO(student): yours; the model is registered as ctr-<student_id>
 slice: site                 # keep site in Phase 1; the publisher column is <slice>_id
 
 stats:

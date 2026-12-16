@@ -7,19 +7,72 @@ from pathlib import Path
 
 import polars as pl
 
-from src.common.io import CLEAN_ROOT, STATS_ROOT, read_clean_day, write_stats
+from src.common.io import CLEAN_ROOT, STATS_ROOT, STATS_SCHEMA, read_clean_day, write_stats
 from src.common.params import load_params, publisher_column
+
+# Names compute_stats knows how to aggregate. Anything else in key_types is an error.
+_KEY_TYPES = ("global", "publisher", "device_model", "hour_of_day")
+
+
+def _count_exprs() -> list[pl.Expr]:
+    """Impression count and click sum. `pl.len()` and an uncast sum are not Int64."""
+    return [
+        pl.len().cast(pl.Int64).alias("imps"),
+        pl.col("click").sum().cast(pl.Int64).alias("clicks"),
+    ]
+
+
+def _rows_for_column(history: pl.LazyFrame, key_type: str, column: str) -> pl.LazyFrame:
+    """One row per value of `column` on `history`, with that value as a string key."""
+    return (
+        history.group_by(column)
+        .agg(_count_exprs())
+        .select(
+            pl.lit(key_type).alias("key_type"),
+            pl.col(column).cast(pl.String).alias("key"),
+            "imps",
+            "clicks",
+        )
+    )
 
 
 def compute_stats(clean_root: Path, day: int, key_types: list[str], publisher_col: str) -> pl.DataFrame:
     """The stats used for scoring `day`: one row per (key_type, key), counted over every clean day before `day`."""
-    # Columns and types are STATS_SCHEMA of src/common/io.py. Key types: global (key "all"), publisher (the value
-    # of the column publisher_col), device_model, hour_of_day (keys "0" to "23"), and any extras you add to
-    # params.yaml. Clean days are in clean_root/day=YYYYMMDD/part.parquet. Several full days do not fit in memory as
-    # pandas frames, so read only the columns you need, or use polars or duckdb, e.g.
-    # pl.scan_parquet(clean_root / "*" / "part.parquet", hive_partitioning=False) filtered on its `day` column
-    # (hive_partitioning=False, or polars adds a second `day` column from the folder names).
-    raise NotImplementedError("TODO(student): src/stats/build.py compute_stats")
+    unknown = [name for name in key_types if name not in _KEY_TYPES]
+    if len(unknown) > 0:
+        raise ValueError(f"unknown key type {unknown[0]!r}")
+
+    # hive_partitioning=False, or the day= folder names add a second `day` column.
+    history = (
+        pl.scan_parquet(clean_root / "*" / "part.parquet", hive_partitioning=False)
+        .filter(pl.col("day") < day)
+        .select("click", publisher_col, "device_model", "hour_of_day")
+    )
+    parts: list[pl.LazyFrame] = []
+    for name in key_types:
+        if name == "global":
+            parts.append(
+                history.select(_count_exprs())
+                .with_columns(pl.lit("global").alias("key_type"), pl.lit("all").alias("key"))
+                .select("key_type", "key", "imps", "clicks")
+            )
+        elif name == "publisher":
+            parts.append(_rows_for_column(history, "publisher", publisher_col))
+        elif name == "device_model":
+            parts.append(_rows_for_column(history, "device_model", "device_model"))
+        else:
+            # hour_of_day is Int8; the key is "0".."23", with no zero-padding.
+            parts.append(_rows_for_column(history, "hour_of_day", "hour_of_day"))
+    if len(parts) == 0:
+        return pl.DataFrame(schema=STATS_SCHEMA)
+    # pl.lit(day) is not Int32.
+    return (
+        pl.concat(parts, how="vertical")
+        .with_columns(pl.lit(day).cast(pl.Int32).alias("day"))
+        .select("day", "key_type", "key", "imps", "clicks")
+        .collect()
+        .cast(STATS_SCHEMA)
+    )
 
 
 def days_before(first: int, end: int) -> list[int]:

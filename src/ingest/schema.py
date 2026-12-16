@@ -56,7 +56,21 @@ def parse_types(raw: pl.DataFrame) -> pl.DataFrame:
 
 def check_day(typed: pl.DataFrame, day: int) -> None:
     """Raises ValueError saying what failed unless every `hour` is a valid YYMMDDHH on `day` (YYYYMMDD)."""
-    raise NotImplementedError("TODO(student): src/ingest/schema.py check_day")
+    # `hour` is YYMMDDHH: eight digits, hour-of-day 0-23, and the date is this file's day.
+    yymmdd = day % 1_000_000
+    hour = pl.col("hour")
+    bad = typed.filter(
+        hour.is_null()
+        | (hour < 10_000_000)
+        | (hour > 99_999_999)
+        | ((hour % 100) > 23)
+        | ((hour // 100) != yymmdd)
+    ).get_column("hour")
+    if bad.len() > 0:
+        example = bad[0]
+        raise ValueError(
+            f"column hour: {bad.len()} values are not a valid YYMMDDHH on day {day}, e.g. {example!r}"
+        )
 
 
 def validate(raw: pl.DataFrame, day: int) -> pl.DataFrame:

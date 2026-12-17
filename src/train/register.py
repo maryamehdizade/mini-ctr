@@ -1,9 +1,12 @@
 """Runs after `dvc repro`, outside DVC: registers every model of params.registry and moves the champion alias."""
 
 import json
+import subprocess
 import sys
+from pathlib import Path
 
 import mlflow
+import yaml
 
 from src.common.params import PLACEHOLDER_STUDENT_ID, load_params, model_name
 from src.train.model import MODELS_ROOT, TRAIN_INFO_FILE
@@ -16,12 +19,48 @@ def read_git_commit() -> str:
     """HEAD's sha, with a "-dirty" suffix when files other than dvc.lock and metrics/ have uncommitted changes."""
     # Untracked files that git does not ignore count as changes. dvc.lock and metrics/ do not, because `make train`
     # itself rewrites them on a clean clone.
-    raise NotImplementedError("TODO(student): src/train/register.py read_git_commit")
+    head = _git("rev-parse", "HEAD").strip()
+    if _lineage_dirty(_git("status", "--porcelain=v1", "-z", "--untracked-files=all")):
+        return f"{head}-dirty"
+    return head
 
 
 def read_data_hash() -> str:
     """The md5 of the ingest stage's data/clean output in dvc.lock, with its .dir suffix: the training data's hash."""
-    raise NotImplementedError("TODO(student): src/train/register.py read_data_hash")
+    lock = yaml.safe_load(Path("dvc.lock").read_text())
+    for out in lock["stages"]["ingest"]["outs"]:
+        if out["path"] == "data/clean":
+            return out["md5"]
+    raise ValueError("dvc.lock: the ingest stage has no data/clean output")
+
+
+def _lineage_dirty(status: str) -> bool:
+    """True when porcelain -z status names a path other than dvc.lock or metrics/."""
+    records = status.split("\0")
+    index = 0
+    while index < len(records):
+        record = records[index]
+        index += 1
+        if record == "":
+            continue
+        # A rename or copy is two records: the new path, then the old one. Either side can be real dirt.
+        paths = [record[3:]]
+        if "R" in record[:2] or "C" in record[:2]:
+            paths.append(records[index])
+            index += 1
+        if any(not _is_train_rewrite(path) for path in paths):
+            return True
+    return False
+
+
+def _is_train_rewrite(path: str) -> bool:
+    """Paths make train rewrites after a clean checkout, so they are not lineage dirt."""
+    return path == "dvc.lock" or path == "metrics" or path.startswith("metrics/")
+
+
+def _git(*args: str) -> str:
+    """Runs git in the current directory. The caller is already at the repository root."""
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
 def log_and_register(model_folder: str, registered_name: str, lineage: dict[str, str]) -> str:

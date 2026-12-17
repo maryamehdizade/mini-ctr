@@ -49,7 +49,26 @@ set another one, such as `export MLFLOW_PORT=5050`.
 
 ## Design
 
-TODO: at most one page, answering the three questions of the handout's Design section.
+### 1. What is predicted, for whom, and how it is used
+
+Each time a site is about to show an ad, the ad server asks for the probability that this impression is clicked. It uses that probability to rank and price ads, so a prediction of 0.03 has to mean about three clicks in a hundred impressions. On the site slice the answer is a backoff rate: the smoothed click rate of `site_id` when that publisher already has at least `k` impressions, otherwise the smoothed rate of `device_model` under the same rule, otherwise the global click rate. `k` and the smoothing strength `alpha` are chosen on 23 October 2014. The reported number is the NCE of that frozen model on 24 October 2014.
+
+### 2. Why the score is NCE
+
+The server spends the probability itself. NCE is the model's log loss divided by the log loss of predicting the evaluation day's mean click rate for every row, computed with `ta_kit.nce`. A score of 1 ties that constant prediction, and lower is better. AUC only checks whether clicked impressions rank above unclicked ones, so a badly scaled probability can still score well. Accuracy flattens each probability to a class, so 0.2 and 0.9 count the same once they fall on the same side of a threshold, and "predict no click" looks strong because clicks are rare. The logs are noisy, so NCE stays close to 1.
+
+### 3. What the stats table contains, and why it cannot leak
+
+`stats/day=YYYYMMDD/` holds the counts used to score that day. Each row is `day`, `key_type`, `key`, `imps`, and `clicks`:
+
+| key_type | key | what is counted |
+|---|---|---|
+| `global` | `all` | every impression on earlier days |
+| `publisher` | a `site_id` | that publisher's earlier impressions |
+| `device_model` | a device model | that model's earlier impressions |
+| `hour_of_day` | `"0"` … `"23"` | that hour's earlier impressions |
+
+Day 22 is built from day 21, day 23 from days 21–22, and day 24 from days 21–23. The click label of an impression sits on the day being scored, and these counts leave that day out, along with every later day. Smoothing is applied when features are built, `(clicks + alpha * prior) / (imps + alpha)`, where `prior` is the raw global rate `clicks / imps`. The table stores the counts only. No feature uses events from the same day.
 
 ---
 

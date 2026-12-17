@@ -1,0 +1,150 @@
+schema: '2.0'
+stages:
+  ingest:
+    cmd: python -m src.ingest.run
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: 4667fc3af38c2cf8e52ad4c1573622ee.dir
+      size: 320832231
+      nfiles: 4
+    - path: src/common
+      hash: md5
+      md5: 44ff6317fb680c33aa5be11aeb778505.dir
+      size: 2776
+      nfiles: 3
+    - path: src/ingest
+      hash: md5
+      md5: 2003ce4411e0970821a0e1ff023f3a62.dir
+      size: 6352
+      nfiles: 3
+    - path: ta_kit/__init__.py
+      hash: md5
+      md5: 32b9ddaafa1bd34b09186f901969c15c
+      size: 275
+    - path: ta_kit/drops.py
+      hash: md5
+      md5: 1566c107710fa1ce6f63a13de2e0095e
+      size: 2086
+    - path: ta_kit/metrics.py
+      hash: md5
+      md5: b4ff18170438feea81e06d6c3e2e8fe6
+      size: 1103
+    outs:
+    - path: data/clean
+      hash: md5
+      md5: 25b9c5f2eec4593abb835098c1a7475a.dir
+      size: 244312220
+      nfiles: 4
+  stats:
+    cmd: python -m src.stats.build
+    deps:
+    - path: data/clean
+      hash: md5
+      md5: 25b9c5f2eec4593abb835098c1a7475a.dir
+      size: 244312220
+      nfiles: 4
+    - path: src/common
+      hash: md5
+      md5: 44ff6317fb680c33aa5be11aeb778505.dir
+      size: 2776
+      nfiles: 3
+    - path: src/stats
+      hash: md5
+      md5: 9fb682c9d220143a5c18e5cd18d25872.dir
+      size: 5144
+      nfiles: 2
+    params:
+      params.yaml:
+        slice: site
+        stats:
+          days:
+          - 20141022
+          - 20141023
+          - 20141024
+          key_types:
+          - global
+          - publisher
+          - device_model
+          - hour_of_day
+    outs:
+    - path: stats
+      hash: md5
+      md5: 71bfbd5942206663272922ae41a80076.dir
+      size: 209831
+      nfiles: 3
+  baseline:
+    cmd: python -m src.train.baseline
+    deps:
+    - path: data/clean
+      hash: md5
+      md5: 25b9c5f2eec4593abb835098c1a7475a.dir
+      size: 244312220
+      nfiles: 4
+    - path: src/common
+      hash: md5
+      md5: 44ff6317fb680c33aa5be11aeb778505.dir
+      size: 2776
+      nfiles: 3
+    - path: src/evaluate
+      hash: md5
+      md5: e92ef15cc2ebeb6609ad3dfbeb134fb9.dir
+      size: 2173
+      nfiles: 2
+    - path: src/features
+      hash: md5
+      md5: 4fa3dea75bfdf4335b3bbd5d11c456bb.dir
+      size: 5564
+      nfiles: 2
+    - path: src/train/baseline.py
+      hash: md5
+      md5: a5753260ada918a03936891354f6b7fa
+      size: 4013
+    - path: src/train/model.py
+      hash: md5
+      md5: ac804109607d5d6e7cfb7901be5361d4
+      size: 1535
+    - path: stats
+      hash: md5
+      md5: 71bfbd5942206663272922ae41a80076.dir
+      size: 209831
+      nfiles: 3
+    - path: ta_kit/__init__.py
+      hash: md5
+      md5: 32b9ddaafa1bd34b09186f901969c15c
+      size: 275
+    - path: ta_kit/drops.py
+      hash: md5
+      md5: 1566c107710fa1ce6f63a13de2e0095e
+      size: 2086
+    - path: ta_kit/metrics.py
+      hash: md5
+      md5: b4ff18170438feea81e06d6c3e2e8fe6
+      size: 1103
+    params:
+      params.yaml:
+        baseline:
+          tune_day: 20141023
+          eval_day: 20141024
+          k_grid:
+          - 1
+          - 3
+          - 10
+          - 30
+          - 100
+          alpha_grid:
+          - 3
+          - 10
+          - 30
+          - 100
+        slice: site
+    outs:
+    - path: metrics/p1.json
+      hash: md5
+      md5: d5f7eb5e534d8808f4c92c37a40efedf
+      size: 46
+    - path: models/baseline
+      hash: md5
+      md5: c7858f87378db8d4c050da61b6f3bb83.dir
+      size: 3741
+      nfiles: 7
